@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>P2PTorrent — Part 3: Theoretical Background (Interactive)</title>
+<style>
+  :root {
+    --red: #C00000;
+    --red-soft: #FDF2F2;
+    --red-dark: #920000;
+    --blue: #2F5597;
+    --blue-soft: #EEF3FA;
+    --green: #217346;
+    --green-soft: #ECF7F0;
+    --amber: #D97706;
+    --amber-soft: #FEF6E7;
+    --ink: #1A1A1A;
+    --muted: #64748B;
+    --line: #E2E8F0;
+    --bg: #F1F5F9;
+    --card: #FFFFFF;
+    --font-sans: "Calibri", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Consolas", "SFMono-Regular", Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #14181F;
+    font-family: var(--font-sans);
+    color: var(--ink);
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Responsive 16:9 Stage */
+  #stage {
+    position: relative;
+    width: min(100vw, 177.78vh);
+    height: min(100vh, 56.25vw);
+    background: #FFFFFF;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Subtle HUST bottom-right decorative ribbon */
+  .hust-wave {
+    position: absolute; right: -4%; bottom: 6%;
+    width: 34%; height: 22%;
+    pointer-events: none; z-index: 0; opacity: 0.16;
+  }
+
+  /* Header */
+  header {
+    position: relative; z-index: 2;
+    padding: 1.8% 3.6% 0.9%;
+    display: flex; align-items: flex-end; justify-content: space-between;
+    border-bottom: 2px solid var(--line);
+    flex-shrink: 0;
+  }
+  .title-wrap h1 {
+    font-size: clamp(18px, 2.25vw, 34px);
+    font-weight: 700; color: var(--red); letter-spacing: -0.015em;
+    line-height: 1.1;
+  }
+  .title-wrap .sub {
+    font-size: clamp(10px, 1.05vw, 16px);
+    color: var(--muted); margin-top: 2px;
+  }
+  .step-dots {
+    display: flex; gap: 8px; align-items: center;
+  }
+  .step-label {
+    font-family: var(--font-mono);
+    font-size: clamp(10px, 0.9vw, 13px);
+    color: var(--muted); margin-right: 4px;
+  }
+  .dot {
+    width: clamp(8px, 0.8vw, 12px); height: clamp(8px, 0.8vw, 12px);
+    border-radius: 50%; background: #CBD5E1; transition: all 0.25s ease;
+    cursor: pointer;
+  }
+  .dot.active { background: var(--red); transform: scale(1.22); }
+  .dot.done { background: #E89A9A; }
+
+  /* Main Scene Body */
+  main {
+    position: relative; z-index: 1;
+    flex: 1; min-height: 0;
+    padding: 1.4% 3.6% 1.2%;
+    display: flex; flex-direction: column;
+  }
+  .scene {
+    display: none; width: 100%; height: 100%;
+    flex-direction: column; gap: 1.2%;
+  }
+  .scene.active { display: flex; }
+
+  /* Top control strip inside scenes (minimal pills!) */
+  .ctrl-strip {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-shrink: 0; min-height: 36px;
+  }
+  .pill-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    font-family: var(--font-sans);
+    font-size: clamp(11px, 0.98vw, 14.5px);
+    font-weight: 700;
+    padding: 0.42em 0.95em;
+    border-radius: 999px;
+    border: 1.5px solid var(--line);
+    background: #FFFFFF; color: var(--ink);
+    cursor: pointer; transition: all 0.16s ease;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
+  .btn.active-red { background: var(--red); border-color: var(--red); color: #FFF; }
+  .btn.active-blue { background: var(--blue); border-color: var(--blue); color: #FFF; }
+  .btn.active-green { background: var(--green); border-color: var(--green); color: #FFF; }
+  .btn.active-amber { background: var(--amber); border-color: var(--amber); color: #FFF; }
+  .btn.ghost-red { border-color: var(--red); color: var(--red); background: var(--red-soft); }
+  .btn.ghost-red:hover { background: var(--red); color: #FFF; }
+  .btn.ghost-amber { border-color: var(--amber); color: var(--amber); background: var(--amber-soft); }
+  .btn.ghost-amber:hover { background: var(--amber); color: #FFF; }
+
+  .canvas-box {
+    position: relative; flex: 1; min-height: 0;
+    background: #FFFFFF;
+    border: 1.5px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .canvas-box canvas {
+    display: block; width: 100%; height: 100%;
+  }
+
+  /* Stat badge row */
+  .stat-badges {
+    display: flex; gap: 10px; align-items: center;
+  }
+  .stat-pill {
+    font-family: var(--font-mono);
+    font-size: clamp(11px, 1.0vw, 15px);
+    font-weight: 700;
+    padding: 0.34em 0.8em;
+    border-radius: 10px;
+    border: 1.5px solid var(--line);
+    background: #F8FAFC;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .stat-pill.red { background: var(--red-soft); border-color: #F2B8B5; color: var(--red); }
+  .stat-pill.blue { background: var(--blue-soft); border-color: #B8CBE6; color: var(--blue); }
+  .stat-pill.green { background: var(--green-soft); border-color: #B5DFC6; color: var(--green); }
+  .stat-pill.amber { background: var(--amber-soft); border-color: #F3D19C; color: var(--amber); }
+
+  /* Scene 3 layout */
+  .s3-top {
+    display: flex; gap: 14px; align-items: stretch; flex-shrink: 0;
+  }
+  .eq-card {
+    flex: 1; border-radius: 12px; padding: 0.65% 1.4%;
+    display: flex; align-items: center; justify-content: space-between;
+    border: 1.5px solid var(--line);
+  }
+  .eq-card.red { background: var(--red-soft); border-left: 5px solid var(--red); border-color: #F2B8B5; border-left-color: var(--red); }
+  .eq-card.blue { background: var(--blue-soft); border-left: 5px solid var(--blue); border-color: #B8CBE6; border-left-color: var(--blue); }
+  .eq-tag { font-size: clamp(10px, 0.85vw, 12.5px); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+  .eq-card.red .eq-tag { color: var(--red); }
+  .eq-card.blue .eq-tag { color: var(--blue); }
+  .eq-math { font-family: var(--font-mono); font-size: clamp(12px, 1.15vw, 17px); font-weight: 700; color: var(--ink); }
+
+  .s3-body {
+    flex: 1; min-height: 0; display: flex; gap: 16px;
+  }
+  .s3-controls {
+    width: 27%; display: flex; flex-direction: column; justify-content: space-between;
+    gap: 10px;
+  }
+  .slider-panel {
+    background: #F8FAFC; border: 1.5px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .slider-row label {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: clamp(11px, 0.95vw, 14px); font-weight: 700; margin-bottom: 4px;
+  }
+  .slider-row label span.val {
+    font-family: var(--font-mono); color: var(--blue);
+  }
+  .slider-row input[type=range] {
+    width: 100%; accent-color: var(--red); cursor: pointer;
+  }
+  .kpi-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  }
+  .kpi {
+    border-radius: 12px; padding: 10px; text-align: center;
+    border: 1.5px solid var(--line); background: #FFF;
+  }
+  .kpi.span2 { grid-column: span 2; background: var(--red-soft); border-color: #F2B8B5; }
+  .kpi .k-lbl { font-size: clamp(10px, 0.8vw, 12px); color: var(--muted); font-weight: 700; text-transform: uppercase; }
+  .kpi .k-val { font-family: var(--font-mono); font-size: clamp(18px, 1.8vw, 27px); font-weight: 800; margin-top: 2px; }
+  .kpi.cs .k-val { color: var(--red); }
+  .kpi.p2p .k-val { color: var(--blue); }
+  .kpi.span2 .k-val { color: var(--red); font-size: clamp(22px, 2.2vw, 32px); }
+
+  /* Race bar for Scene 2 */
+  .race-bar {
+    display: flex; gap: 14px; align-items: center;
+    background: #F8FAFC; border: 1.5px solid var(--line); border-radius: 12px;
+    padding: 0.6% 1.2%; flex-shrink: 0;
+  }
+  .race-track-wrap { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+  .race-row { display: flex; align-items: center; gap: 8px; }
+  .race-lbl { font-size: clamp(10px, 0.88vw, 13px); font-weight: 700; width: 92px; flex-shrink: 0; }
+  .race-track { flex: 1; height: 14px; background: #E2E8F0; border-radius: 99px; overflow: hidden; }
+  .race-fill { height: 100%; width: 0%; border-radius: 99px; transition: none; }
+  .race-fill.cs { background: var(--red); }
+  .race-fill.p2p { background: var(--blue); }
+  .race-time { font-family: var(--font-mono); font-size: clamp(10px, 0.86vw, 12.5px); font-weight: 700; width: 64px; text-align: right; }
+
+  /* Footer HUST Crimson Bar */
+  footer {
+    position: relative; z-index: 3;
+    height: 7.4%;
+    background: var(--red);
+    color: #FFFFFF;
+    padding: 0 2.6%;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+  }
+  .brand-mark {
+    width: clamp(22px, 2.2vw, 30px); height: clamp(26px, 2.6vw, 34px);
+    background: #FFF; color: var(--red); font-weight: 900;
+    font-size: clamp(9px, 0.85vw, 12px);
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 3px; border: 1.5px solid #F7C948;
+  }
+  .brand-text { line-height: 1.1; }
+  .brand-text .vi { font-size: clamp(9.5px, 0.92vw, 13.5px); font-weight: 800; letter-spacing: 0.02em; }
+  .brand-text .en { font-size: clamp(8px, 0.68vw, 10px); opacity: 0.9; }
+
+  .nav-tabs {
+    display: flex; gap: 6px; align-items: center;
+  }
+  .tab {
+    font-family: var(--font-sans);
+    font-size: clamp(10px, 0.86vw, 13px);
+    font-weight: 700;
+    padding: 0.34em 0.78em;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.35);
+    background: transparent; color: rgba(255,255,255,0.9);
+    cursor: pointer; transition: all 0.15s ease;
+  }
+  .tab:hover { background: rgba(255,255,255,0.18); }
+  .tab.active { background: #FFFFFF; color: var(--red); border-color: #FFFFFF; }
+
+  .nav-actions {
+    display: flex; gap: 6px; align-items: center;
+  }
+  .icon-btn {
+    font-family: var(--font-sans);
+    font-size: clamp(10px, 0.86vw, 13px);
+    font-weight: 700;
+    padding: 0.32em 0.68em;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.4);
+    background: rgba(255,255,255,0.12); color: #FFF;
+    cursor: pointer;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,0.28); }
+  .hint {
+    position: absolute; bottom: 8.6%; right: 3.6%;
+    font-size: clamp(9px, 0.75vw, 11px);
+    color: #94A3B8; font-family: var(--font-mono);
+    pointer-events: none; z-index: 2;
+  }
+
+  /* PowerPoint Web Viewer embed modes */
+  #cv-cs, #cv-p2p, #cv-bt { cursor: pointer; }
+  body.embed-full {
+    background: #FFFFFF;
+  }
+  body.embed-full #stage {
+    width: 100vw;
+    height: 100vh;
+    box-shadow: none;
+  }
+  body.embed-full .hint {
+    display: none;
+  }
+  body.embed-slide header,
+  body.embed-slide footer,
+  body.embed-slide .hust-wave {
+    display: none;
+  }
+  body.embed-slide main {
+    padding: 6px 8px;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <!-- Subtle decorative wave matching HUST template -->
+  <svg class="hust-wave" viewBox="0 0 400 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M10 180 C90 40, 170 200, 260 110 C320 50, 360 80, 400 10" stroke="#F59E0B" stroke-width="5" stroke-dasharray="10 7"/>
+    <path d="M35 180 C115 55, 195 205, 285 115 C340 60, 375 95, 405 30" stroke="#C00000" stroke-width="4" stroke-dasharray="8 6"/>
+    <path d="M60 180 C140 70, 215 210, 305 120 C355 72, 385 110, 410 50" stroke="#EA580C" stroke-width="3" stroke-dasharray="6 6"/>
+  </svg>
+
+  <header>
+    <div class="title-wrap">
+      <h1 id="hdr-title">3.1  Client-Server Bottleneck</h1>
+      <div class="sub" id="hdr-sub">One server uplink shared by N clients — click or press Space</div>
+    </div>
+    <div class="step-dots" id="step-dots">
+      <span class="step-label" id="step-label">STEP 1/3</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- SCENE 1: CLIENT-SERVER BOTTLENECK -->
+    <section class="scene active" id="scene-0">
+      <div class="ctrl-strip">
+        <div class="pill-group">
+          <button class="btn active-red" data-cs-n="1">N = 1</button>
+          <button class="btn" data-cs-n="3">N = 3</button>
+          <button class="btn" data-cs-n="6">N = 6</button>
+          <button class="btn ghost-red" id="cs-replay">↺ Replay</button>
+        </div>
+        <div class="stat-badges">
+          <span class="stat-pill red" id="cs-rate-pill">Per-client: 10.00 Mbps</span>
+          <span class="stat-pill" id="cs-time-pill">D_CS = 8.39 s</span>
+        </div>
+      </div>
+      <div class="canvas-box"><canvas id="cv-cs"></canvas></div>
+    </section>
+
+    <!-- SCENE 2: P2P SELF-SCALABILITY -->
+    <section class="scene" id="scene-1">
+      <div class="ctrl-strip">
+        <div class="pill-group">
+          <button class="btn active-blue" data-p2p-s="1">1 · Slice</button>
+          <button class="btn" data-p2p-s="2">2 · Seed</button>
+          <button class="btn" data-p2p-s="3">3 · Swarm Mesh!</button>
+          <button class="btn ghost-amber" id="p2p-race-btn">⚡ Race N = 6</button>
+        </div>
+        <div class="stat-badges">
+          <span class="stat-pill green" id="p2p-cap-pill">Upload Supply: 10 Mbps</span>
+        </div>
+      </div>
+      <div class="canvas-box"><canvas id="cv-p2p"></canvas></div>
+      <div class="race-bar">
+        <span style="font-weight:800;font-size:clamp(10px,0.9vw,13px);color:var(--ink);white-space:nowrap;">LIVE N = 6</span>
+        <div class="race-track-wrap">
+          <div class="race-row">
+            <span class="race-lbl" style="color:var(--red);">Client-Server</span>
+            <div class="race-track"><div class="race-fill cs" id="race-cs-fill"></div></div>
+            <span class="race-time" style="color:var(--red);" id="race-cs-t">0.0 s</span>
+          </div>
+          <div class="race-row">
+            <span class="race-lbl" style="color:var(--blue);">P2P Swarm</span>
+            <div class="race-track"><div class="race-fill p2p" id="race-p2p-fill"></div></div>
+            <span class="race-time" style="color:var(--blue);" id="race-p2p-t">0.0 s</span>
+          </div>
+        </div>
+        <span class="stat-pill green" id="race-winner" style="min-width:110px;justify-content:center;">Press Race</span>
+      </div>
+    </section>
+
+    <!-- SCENE 3: MATHEMATICAL COMPARISON -->
+    <section class="scene" id="scene-2">
+      <div class="s3-top">
+        <div class="eq-card red">
+          <span class="eq-tag">Client-Server · Θ(N)</span>
+          <span class="eq-math">D_CS ≥ max( N·F / u_s , F / d_min )</span>
+        </div>
+        <div class="eq-card blue">
+          <span class="eq-tag">P2P Swarm · O(1)</span>
+          <span class="eq-math">D_P2P ≥ max( F/u_s , F/d_min , N·F/(u_s + N·u_i) )</span>
+        </div>
+      </div>
+      <div class="s3-body">
+        <div class="s3-controls">
+          <div class="slider-panel">
+            <div class="slider-row">
+              <label>Peers (N) <span class="val" id="m-n-val">6</span></label>
+              <input type="range" id="m-n" min="1" max="15" step="1" value="6" />
+            </div>
+            <div class="pill-group" style="gap:5px;">
+              <button class="btn" style="padding:0.25em 0.6em;font-size:11px;" data-mn="1">1</button>
+              <button class="btn" style="padding:0.25em 0.6em;font-size:11px;" data-mn="2">2</button>
+              <button class="btn" style="padding:0.25em 0.6em;font-size:11px;" data-mn="3">3</button>
+              <button class="btn active-red" style="padding:0.25em 0.6em;font-size:11px;" data-mn="6">6</button>
+              <button class="btn" style="padding:0.25em 0.6em;font-size:11px;" data-mn="12">12</button>
+            </div>
+            <div class="slider-row">
+              <label>Server u_s <span class="val" id="m-us-val">10 Mbps</span></label>
+              <input type="range" id="m-us" min="5" max="20" step="1" value="10" />
+            </div>
+            <div class="slider-row">
+              <label>Peer u_i <span class="val" id="m-ui-val">5 Mbps</span></label>
+              <input type="range" id="m-ui" min="1" max="10" step="1" value="5" />
+            </div>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi cs"><div class="k-lbl">D_CS</div><div class="k-val" id="kpi-cs">50.33s</div></div>
+            <div class="kpi p2p"><div class="k-lbl">D_P2P</div><div class="k-val" id="kpi-p2p">12.58s</div></div>
+            <div class="kpi span2"><div class="k-lbl">Theoretical Speedup</div><div class="k-val" id="kpi-sp">4.00×</div></div>
+          </div>
+        </div>
+        <div class="canvas-box"><canvas id="cv-math"></canvas></div>
+      </div>
+    </section>
+
+    <!-- SCENE 4: BITTORRENT BASICS -->
+    <section class="scene" id="scene-3">
+      <div class="ctrl-strip">
+        <div class="pill-group">
+          <button class="btn active-blue" data-bt-s="1">1 · Announce</button>
+          <button class="btn" data-bt-s="2">2 · Bitfields</button>
+          <button class="btn" data-bt-s="3">3 · Parallel Pull</button>
+          <button class="btn" data-bt-s="4">4 · SHA-1 Shield</button>
+        </div>
+        <div class="pill-group">
+          <button class="btn ghost-red" id="bt-corrupt-btn">⚡ Inject Corrupt Chunk</button>
+        </div>
+      </div>
+      <div class="canvas-box"><canvas id="cv-bt"></canvas></div>
+    </section>
+
+    <!-- SCENE 5: RAREST-FIRST & TIT-FOR-TAT -->
+    <section class="scene" id="scene-4">
+      <div class="ctrl-strip">
+        <div class="pill-group">
+          <button class="btn active-blue" id="rf-pick-btn">★ Pick Rarest</button>
+          <button class="btn" id="rf-reset-btn">↺ Reset Grid</button>
+        </div>
+        <div class="pill-group">
+          <button class="btn ghost-amber" id="tft-opt-btn">🎲 Optimistic Cycle</button>
+          <span class="stat-pill green" id="tft-status">Slots: 3 regular + 1 optimistic</span>
+        </div>
+      </div>
+      <div class="canvas-box"><canvas id="cv-heur"></canvas></div>
+    </section>
+  </main>
+
+  <div class="hint">Space / → Next  ·  ← Back  ·  1–5 Scene  ·  R Replay  ·  F Fullscreen</div>
+
+  <footer>
+    <div class="brand">
+      <div class="brand-mark">BK</div>
+      <div class="brand-text">
+        <div class="vi">ĐẠI HỌC BÁCH KHOA HÀ NỘI</div>
+        <div class="en">P2PTorrent · IT3080E · Part 3 Theoretical Background</div>
+      </div>
+    </div>
+    <div class="nav-tabs" id="nav-tabs">
+      <button class="tab active" data-scene="0">3.1 CS</button>
+      <button class="tab" data-scene="1">3.2 P2P</button>
+      <button class="tab" data-scene="2">3.3 Math</button>
+      <button class="tab" data-scene="3">3.4 BEP 3</button>
+      <button class="tab" data-scene="4">3.5 Rules</button>
+    </div>
+    <div class="nav-actions">
+      <button class="icon-btn" id="btn-prev" title="Previous">◀</button>
+      <button class="icon-btn" id="btn-next" title="Next">▶</button>
+      <button class="icon-btn" id="btn-fs" title="Fullscreen">⛶</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const C = {
+    red: "#C00000", redSoft: "#FDF2F2",
+    blue: "#2F5597", blueSoft: "#EEF3FA",
+    green: "#217346", greenSoft: "#ECF7F0",
+    amber: "#D97706", amberSoft: "#FEF6E7",
+    ink: "#1A1A1A", muted: "#64748B", line: "#E2E8F0", gray: "#F1F5F9"
+  };
+  const CHUNK_COL = [C.red, C.blue, C.green, C.amber];
+  const CHUNK_LBL = ["C1", "C2", "C3", "C4"];
+
+  const SCENES = [
+    { title: "3.1  Client-Server Bottleneck",        sub: "One server uplink shared by N clients — click buttons or press Space", maxStep: 3 },
+    { title: "3.2  P2P File Sharing & Self-Scalability", sub: "Slice → Seed → Mesh Exchange — every peer adds upload power",          maxStep: 3 },
+    { title: "3.3  Mathematical Comparison",          sub: "Kurose & Ross (§2.5) fluid-flow bounds — drag sliders to explore",       maxStep: 1 },
+    { title: "3.4  BitTorrent Mechanics I",           sub: "Tracker discovery, bitfields, parallel download & SHA-1 shield",         maxStep: 4 },
+    { title: "3.5  BitTorrent Mechanics II",          sub: "Rarest-First piece selection & Tit-for-Tat + Optimistic Unchoking",      maxStep: 2 },
+  ];
+
+  let activeScene = 0;
+  let sceneStep = [1, 1, 1, 1, 1];
+  let lastT = performance.now();
+
+  // Helpers
+  function fitCanvas(canvas) {
+    const r = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(100, Math.floor(r.width));
+    const h = Math.max(100, Math.floor(r.height));
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h };
+  }
+
+  function rr(ctx, x, y, w, h, rad = 10) {
+    const r = Math.min(rad, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawNode(ctx, x, y, w, h, title, sub, stroke, fill, glow = false) {
+    ctx.save();
+    if (glow) {
+      ctx.shadowColor = stroke;
+      ctx.shadowBlur = 18;
+    }
+    rr(ctx, x, y, w, h, 12);
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.lineWidth = 2.2; ctx.strokeStyle = stroke; ctx.stroke();
+    ctx.restore();
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = stroke;
+    ctx.font = `700 ${Math.max(12, Math.min(18, h * 0.25))}px Calibri, Segoe UI, sans-serif`;
+    ctx.fillText(title, x + w / 2, sub ? y + h * 0.36 : y + h * 0.5);
+    if (sub) {
+      ctx.fillStyle = C.muted;
+      ctx.font = `600 ${Math.max(10, Math.min(13, h * 0.17))}px Consolas, monospace`;
+      ctx.fillText(sub, x + w / 2, y + h * 0.68);
+    }
+  }
+
+  function drawTray(ctx, x, y, cellW, cellH, owned, colors = CHUNK_COL, labels = CHUNK_LBL, gap = 4) {
+    for (let i = 0; i < 4; i++) {
+      const cx = x + i * (cellW + gap);
+      rr(ctx, cx, y, cellW, cellH, 4);
+      if (owned[i]) {
+        ctx.fillStyle = colors[i]; ctx.fill();
+        ctx.fillStyle = "#FFF";
+      } else {
+        ctx.fillStyle = "#E2E8F0"; ctx.fill();
+        ctx.strokeStyle = "#CBD5E1"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = "#94A3B8";
+      }
+      ctx.font = `700 ${Math.max(8, cellH * 0.45)}px Consolas, monospace`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(labels[i], cx + cellW / 2, y + cellH / 2 + 0.5);
+    }
+  }
+
+  // UI Sync
+  function updateChrome() {
+    const sc = SCENES[activeScene];
+    document.getElementById("hdr-title").textContent = sc.title;
+    document.getElementById("hdr-sub").textContent = sc.sub;
+    document.querySelectorAll(".scene").forEach((el, i) => el.classList.toggle("active", i === activeScene));
+    document.querySelectorAll(".tab").forEach((el, i) => el.classList.toggle("active", i === activeScene));
+
+    const dotsEl = document.getElementById("step-dots");
+    const cur = sceneStep[activeScene];
+    dotsEl.innerHTML = `<span class="step-label">STEP ${cur}/${sc.maxStep}</span>`;
+    for (let i = 1; i <= sc.maxStep; i++) {
+      const d = document.createElement("span");
+      d.className = "dot" + (i === cur ? " active" : (i < cur ? " done" : ""));
+      d.addEventListener("click", () => applyStep(activeScene, i));
+      dotsEl.appendChild(d);
+    }
+  }
+
+  function goScene(idx) {
+    activeScene = Math.max(0, Math.min(SCENES.length - 1, idx));
+    updateChrome();
+    if (activeScene === 0) resetCS(csN);
+    if (activeScene === 1) applyP2PStep(sceneStep[1]);
+    if (activeScene === 2) drawMath();
+    if (activeScene === 3) applyBTStep(sceneStep[3]);
+    if (activeScene === 4) { /* live */ }
+  }
+
+  function applyStep(scIdx, step) {
+    sceneStep[scIdx] = Math.max(1, Math.min(SCENES[scIdx].maxStep, step));
+    if (scIdx === 0) {
+      const nMap = [1, 3, 6];
+      setCSN(nMap[sceneStep[0] - 1]);
+    } else if (scIdx === 1) {
+      applyP2PStep(sceneStep[1]);
+    } else if (scIdx === 3) {
+      applyBTStep(sceneStep[3]);
+    } else if (scIdx === 4) {
+      if (sceneStep[4] === 2) triggerPickRarest();
+    }
+    updateChrome();
+  }
+
+  function nextAction() {
+    const sc = SCENES[activeScene];
+    if (sceneStep[activeScene] < sc.maxStep) {
+      applyStep(activeScene, sceneStep[activeScene] + 1);
+    } else if (activeScene < SCENES.length - 1) {
+      goScene(activeScene + 1);
+    }
+  }
+  function prevAction() {
+    if (sceneStep[activeScene] > 1) {
+      applyStep(activeScene, sceneStep[activeScene] - 1);
+    } else if (activeScene > 0) {
+      goScene(activeScene - 1);
+    }
+  }
+
+  document.querySelectorAll(".tab").forEach(btn => btn.addEventListener("click", () => goScene(+btn.dataset.scene)));
+  document.getElementById("btn-next").addEventListener("click", nextAction);
+  document.getElementById("btn-prev").addEventListener("click", prevAction);
+  document.getElementById("btn-fs").addEventListener("click", () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
+  window.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.code === "ArrowRight" || e.code === "Space") { e.preventDefault(); nextAction(); }
+    else if (e.code === "ArrowLeft") { e.preventDefault(); prevAction(); }
+    else if (e.key >= "1" && e.key <= "5") { goScene(+e.key - 1); }
+    else if (e.key.toLowerCase() === "r") {
+      if (activeScene === 0) resetCS(csN);
+      if (activeScene === 1) applyP2PStep(sceneStep[1]);
+      if (activeScene === 3) applyBTStep(sceneStep[3]);
+      if (activeScene === 4) resetHeuristics();
+    } else if (e.key.toLowerCase() === "f") {
+      document.getElementById("btn-fs").click();
+    }
+  });
+
+  // =========================================================================
+  // SCENE 1: CLIENT-SERVER BOTTLENECK
+  // =========================================================================
+  const cvCS = document.getElementById("cv-cs");
+  let csN = 1, csPackets = [], csProgress = [], csSimTime = 0, csSpawnAcc = 0;
+
+  function setCSN(n) {
+    csN = n;
+    sceneStep[0] = n === 1 ? 1 : (n === 3 ? 2 : 3);
+    document.querySelectorAll("[data-cs-n]").forEach(b => b.classList.toggle("active-red", +b.dataset.csN === n));
+    resetCS(n);
+    updateChrome();
+  }
+  function resetCS(n) {
+    csPackets = [];
+    csProgress = Array(n).fill(0);
+    csSimTime = 0;
+    csSpawnAcc = 0;
+    const rate = 10 / n;
+    const dcs = 8.388608 * n;
+    document.getElementById("cs-rate-pill").textContent = `Per-client: ${rate.toFixed(2)} Mbps`;
+    document.getElementById("cs-time-pill").textContent = `D_CS = ${dcs.toFixed(2)} s`;
+  }
+  document.querySelectorAll("[data-cs-n]").forEach(b => b.addEventListener("click", () => setCSN(+b.dataset.csN)));
+  document.getElementById("cs-replay").addEventListener("click", () => resetCS(csN));
+
+  function updateCS(dt) {
+    const { ctx, w, h } = fitCanvas(cvCS);
+    ctx.clearRect(0, 0, w, h);
+
+    // Visual speed: 1 sim second = 0.25 real second -> N=1 finishes ~2.1s, N=6 ~12.6s (loop cleanly)
+    const speed = 3.0;
+    const target = 8.388608 * csN;
+    const allDone = csProgress.every(p => p >= 1);
+    if (!allDone) {
+      csSimTime = Math.min(target, csSimTime + dt * speed);
+      const frac = Math.min(1, csSimTime / target);
+      for (let i = 0; i < csN; i++) csProgress[i] = frac;
+    }
+
+    const srvW = Math.min(340, w * 0.34), srvH = Math.min(82, h * 0.19);
+    const srvX = (w - srvW) / 2, srvY = h * 0.06;
+    const pipeY = srvY + srvH + h * 0.04;
+    const pipeW = Math.min(w * 0.82, 920), pipeX = (w - pipeW) / 2, pipeH = Math.min(34, h * 0.085);
+
+    const cliY = h * 0.61;
+    const cliH = Math.min(110, h * 0.25);
+    const margin = w * 0.07;
+    const slotW = (w - 2 * margin) / csN;
+    const cliW = Math.min(148, slotW * 0.82);
+
+    // Draw server -> pipe trunk
+    ctx.fillStyle = C.red;
+    ctx.fillRect(w / 2 - 14, srvY + srvH, 28, pipeY - (srvY + srvH));
+
+    // Draw Server
+    drawNode(ctx, srvX, srvY, srvW, srvH, "Origin Server", "F = 10 MiB  ·  u_s = 10 Mbps", C.red, C.redSoft, csN === 6);
+
+    // Draw shared uplink pipe
+    const congestion = csN === 6 ? (0.5 + 0.5 * Math.sin(performance.now() * 0.008)) : 0;
+    rr(ctx, pipeX, pipeY, pipeW, pipeH, 8);
+    ctx.fillStyle = csN === 6 ? `rgb(${192 + Math.round(35 * congestion)}, ${Math.round(15 * congestion)}, ${Math.round(15 * congestion)})` : C.red;
+    ctx.fill();
+    ctx.fillStyle = "#FFF";
+    ctx.font = `800 ${Math.max(11, Math.min(15, pipeH * 0.45))}px Calibri, Segoe UI, sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const pipeTxt = csN === 1
+      ? "SHARED UPLINK: 10 Mbps  (100% to Client 1)"
+      : csN === 3
+        ? "SHARED UPLINK: 10 Mbps  →  3.33 Mbps each"
+        : "⚠  BOTTLENECK: 60 MiB THROUGH ONE 10 Mbps UPLINK  →  1.67 Mbps each";
+    ctx.fillText(pipeTxt, w / 2, pipeY + pipeH / 2);
+
+    // Lines from pipe to clients
+    const clientCenters = [];
+    const lw = csN === 1 ? 10 : (csN === 3 ? 5 : 2.6);
+    const linkCol = csN === 1 ? C.blue : (csN === 3 ? C.amber : C.red);
+    for (let i = 0; i < csN; i++) {
+      const cx = margin + slotW * i + slotW / 2;
+      clientCenters.push(cx);
+      ctx.beginPath();
+      ctx.moveTo(cx, pipeY + pipeH);
+      ctx.lineTo(cx, cliY);
+      ctx.strokeStyle = csN === 1 ? "#B8CBE6" : (csN === 3 ? "#F3D19C" : "#F2B8B5");
+      ctx.lineWidth = lw + 4;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, pipeY + pipeH);
+      ctx.lineTo(cx, cliY);
+      ctx.strokeStyle = linkCol;
+      ctx.lineWidth = lw * 0.55;
+      ctx.setLineDash([8, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Rate pill mid-wire
+      const my = (pipeY + pipeH + cliY) / 2;
+      ctx.fillStyle = "#FFF";
+      rr(ctx, cx - 44, my - 12, 88, 24, 99);
+      ctx.fill();
+      ctx.strokeStyle = linkCol; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = linkCol;
+      ctx.font = "700 11px Consolas, monospace";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(`${(10 / csN).toFixed(2)} M`, cx, my + 0.5);
+    }
+
+    // Spawn packets proportional to constant total server rate = 10 Mbps
+    if (!allDone) {
+      csSpawnAcc += dt * 7.5;
+      while (csSpawnAcc >= 1) {
+        csSpawnAcc -= 1;
+        const targetIdx = Math.floor(Math.random() * csN);
+        csPackets.push({ idx: targetIdx, p: 0, speed: (0.72 / Math.sqrt(csN)) + 0.35 });
+      }
+    }
+    for (let i = csPackets.length - 1; i >= 0; i--) {
+      const pk = csPackets[i];
+      pk.p += dt * pk.speed;
+      if (pk.p >= 1) { csPackets.splice(i, 1); continue; }
+      const cx = clientCenters[pk.idx];
+      const py = pipeY + pipeH + pk.p * (cliY - (pipeY + pipeH));
+      rr(ctx, cx - 7, py - 5, 14, 10, 3);
+      ctx.fillStyle = linkCol; ctx.fill();
+    }
+
+    // Draw clients with live progress bars + idle upload tag
+    for (let i = 0; i < csN; i++) {
+      const cx = clientCenters[i];
+      const x = cx - cliW / 2;
+      drawNode(ctx, x, cliY, cliW, cliH, `Client ${i + 1}`, "d = 20 Mbps", linkCol, "#FFFFFF", false);
+
+      // Progress bar inside client
+      const bw = cliW - 22, bx = x + 11, by = cliY + cliH - 22;
+      rr(ctx, bx, by, bw, 11, 6);
+      ctx.fillStyle = "#E2E8F0"; ctx.fill();
+      rr(ctx, bx, by, Math.max(0, bw * csProgress[i]), 11, 6);
+      ctx.fillStyle = csProgress[i] >= 1 ? C.green : linkCol; ctx.fill();
+
+      // Idle upload indicator below client
+      if (csN >= 3) {
+        const pulse = 0.65 + 0.35 * Math.sin(performance.now() * 0.005 + i);
+        ctx.globalAlpha = pulse;
+        rr(ctx, cx - 44, cliY + cliH + 10, 88, 22, 99);
+        ctx.fillStyle = "#F1F5F9"; ctx.fill();
+        ctx.strokeStyle = "#CBD5E1"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = "#64748B";
+        ctx.font = "700 10px Consolas, monospace";
+        ctx.fillText("u = 5M idle", cx, cliY + cliH + 21.5);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Live stopwatch corner badge
+    rr(ctx, w - 180, 14, 162, 46, 10);
+    ctx.fillStyle = allDone ? C.greenSoft : "#F8FAFC"; ctx.fill();
+    ctx.strokeStyle = allDone ? C.green : C.line; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = C.muted; ctx.font = "700 10px Calibri, sans-serif"; ctx.textAlign = "left";
+    ctx.fillText(allDone ? "DONE" : "ELAPSED", w - 166, 27);
+    ctx.fillStyle = allDone ? C.green : C.ink; ctx.font = "800 18px Consolas, monospace";
+    ctx.fillText(`${csSimTime.toFixed(2)} s`, w - 166, 46);
+  }
+
+  // =========================================================================
+  // SCENE 2: P2P SELF-SCALABILITY + LIVE N=6 RACE
+  // =========================================================================
+  const cvP2P = document.getElementById("cv-p2p");
+  let p2pStep = 1;
+  let p2pOwned = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  let p2pPackets = [];
+  let p2pTimer = 0;
+  let p2pRaceActive = false, p2pRaceT = 0;
+
+  function applyP2PStep(s) {
+    p2pStep = s;
+    sceneStep[1] = s;
+    document.querySelectorAll("[data-p2p-s]").forEach(b => b.classList.toggle("active-blue", +b.dataset.p2pS === s));
+    p2pPackets = [];
+    p2pTimer = 0;
+    if (s === 1) {
+      p2pOwned = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+      document.getElementById("p2p-cap-pill").textContent = "Upload Supply: 10 Mbps (seeder)";
+      document.getElementById("p2p-cap-pill").className = "stat-pill red";
+    } else if (s === 2) {
+      p2pOwned = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+      document.getElementById("p2p-cap-pill").textContent = "Seed Phase: each chunk sent once";
+      document.getElementById("p2p-cap-pill").className = "stat-pill blue";
+    } else {
+      p2pOwned = [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
+      document.getElementById("p2p-cap-pill").textContent = "Upload Supply (N=6): 10 + 6×5 = 40 Mbps (4×!)";
+      document.getElementById("p2p-cap-pill").className = "stat-pill green";
+    }
+    updateChrome();
+  }
+  document.querySelectorAll("[data-p2p-s]").forEach(b => b.addEventListener("click", () => applyP2PStep(+b.dataset.p2pS)));
+  document.getElementById("p2p-race-btn").addEventListener("click", () => {
+    p2pRaceActive = true; p2pRaceT = 0;
+    document.getElementById("race-winner").textContent = "Racing…";
+    document.getElementById("race-winner").className = "stat-pill amber";
+  });
+
+  function updateP2P(dt) {
+    // Update live N=6 race bar
+    if (p2pRaceActive) {
+      p2pRaceT += dt * 4.2; // sim seconds
+      const csDur = 50.33, p2pDur = 12.58;
+      const csP = Math.min(1, p2pRaceT / csDur);
+      const p2pP = Math.min(1, p2pRaceT / p2pDur);
+      document.getElementById("race-cs-fill").style.width = `${csP * 100}%`;
+      document.getElementById("race-p2p-fill").style.width = `${p2pP * 100}%`;
+      document.getElementById("race-cs-t").textContent = `${Math.min(csDur, p2pRaceT).toFixed(1)} s`;
+      document.getElementById("race-p2p-t").textContent = `${Math.min(p2pDur, p2pRaceT).toFixed(1)} s`;
+      if (p2pP >= 1 && csP < 1) {
+        document.getElementById("race-winner").textContent = "P2P WINS! 4×";
+        document.getElementById("race-winner").className = "stat-pill green";
+      }
+      if (csP >= 1) p2pRaceActive = false;
+    }
+
+    const { ctx, w, h } = fitCanvas(cvP2P);
+    ctx.clearRect(0, 0, w, h);
+    p2pTimer += dt;
+
+    const srvW = Math.min(340, w * 0.34), srvH = Math.min(104, h * 0.25);
+    const srvX = (w - srvW) / 2, srvY = h * 0.08;
+    const pW = Math.min(176, w * 0.18), pH = Math.min(126, h * 0.30);
+    const pY = h * 0.56;
+    const margin = w * 0.06;
+    const slotW = (w - 2 * margin) / 4;
+    const pCenters = [0,1,2,3].map(i => margin + slotW * i + slotW / 2);
+
+    // Step 1: Animate whole file splitting into 4 chunks inside Seeder
+    const splitAmt = p2pStep === 1 ? Math.min(1, p2pTimer / 0.9) : 1;
+
+    // Draw guide wires
+    if (p2pStep >= 2) {
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(w / 2, srvY + srvH);
+        ctx.lineTo(pCenters[i], pY);
+        ctx.strokeStyle = p2pStep === 2 ? "#CBD5E1" : "#E2E8F0";
+        ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    if (p2pStep === 3) {
+      // Draw peer mesh lines
+      for (let i = 0; i < 4; i++) {
+        for (let j = i + 1; j < 4; j++) {
+          ctx.beginPath();
+          const arch = (j - i) === 1 ? 0 : (h * 0.11 * (j - i === 2 ? 0.65 : 1.0));
+          ctx.moveTo(pCenters[i], pY + pH / 2 + (arch ? pH / 2 : 0));
+          ctx.quadraticCurveTo(
+            (pCenters[i] + pCenters[j]) / 2,
+            pY + (arch ? pH + arch : pH / 2),
+            pCenters[j], pY + pH / 2 + (arch ? pH / 2 : 0)
+          );
+          ctx.strokeStyle = "rgba(33,115,70,0.32)";
+          ctx.lineWidth = 2.2; ctx.stroke();
+        }
+      }
+    }
+
+    // Spawn Step 2 packets (Seeder -> P_i unique chunk)
+    if (p2pStep === 2 && p2pPackets.length === 0 && p2pOwned.some((o, i) => !o[i])) {
+      for (let i = 0; i < 4; i++) {
+        if (!p2pOwned[i][i]) {
+          p2pPackets.push({
+            chunk: i, sx: w / 2, sy: srvY + srvH,
+            ex: pCenters[i], ey: pY + 24,
+            t: -i * 0.18, dur: 1.05, destPeer: i, arch: 0
+          });
+        }
+      }
+    }
+    // Spawn Step 3 mesh packets continuously until all peers complete!
+    if (p2pStep === 3 && p2pTimer > 0.35) {
+      p2pTimer = 0;
+      const missingPairs = [];
+      for (let dst = 0; dst < 4; dst++) {
+        for (let c = 0; c < 4; c++) {
+          if (!p2pOwned[dst][c]) {
+            const busy = p2pPackets.some(pk => pk.destPeer === dst && pk.chunk === c);
+            if (!busy) {
+              const srcs = [0,1,2,3].filter(s => s !== dst && p2pOwned[s][c]);
+              if (srcs.length) missingPairs.push({ src: srcs[0], dst, c });
+            }
+          }
+        }
+      }
+      missingPairs.slice(0, 4).forEach(({ src, dst, c }) => {
+        const dist = Math.abs(dst - src);
+        p2pPackets.push({
+          chunk: c,
+          sx: pCenters[src], sy: pY + pH * 0.72,
+          ex: pCenters[dst], ey: pY + pH * 0.72,
+          t: 0, dur: 0.75 + dist * 0.15, destPeer: dst,
+          arch: dist === 1 ? -34 : 52 + dist * 16
+        });
+      });
+    }
+
+    // Draw Seeder with animated splitting chunk blocks
+    rr(ctx, srvX, srvY, srvW, srvH, 14);
+    ctx.fillStyle = C.redSoft; ctx.fill();
+    ctx.strokeStyle = C.red; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.fillStyle = C.red; ctx.font = "800 16px Calibri, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("Initial Seeder  (u_s = 10 Mbps)", srvX + srvW / 2, srvY + 26);
+
+    const cw = 48, ch = 36, baseGap = splitAmt * 12;
+    const totalW = cw * 4 + baseGap * 3;
+    const startX = srvX + (srvW - totalW) / 2;
+    drawTray(ctx, startX, srvY + srvH - 50, cw, ch, [1,1,1,1], CHUNK_COL, CHUNK_LBL, baseGap);
+
+    // Draw 4 Peers
+    for (let i = 0; i < 4; i++) {
+      const px = pCenters[i] - pW / 2;
+      const done = p2pOwned[i].every(Boolean);
+      drawNode(ctx, px, pY, pW, pH, `Peer ${i + 1}`, done ? "100% Seeder!" : "u = 5M · d = 20M", done ? C.green : C.blue, done ? C.greenSoft : "#FFFFFF", done);
+      const tw = (pW - 28 - 12) / 4;
+      drawTray(ctx, px + 14, pY + pH - 40, tw, 28, p2pOwned[i], CHUNK_COL, CHUNK_LBL, 4);
+    }
+
+    // Animate flying chunk packets
+    for (let i = p2pPackets.length - 1; i >= 0; i--) {
+      const pk = p2pPackets[i];
+      pk.t += dt / pk.dur;
+      if (pk.t < 0) continue;
+      if (pk.t >= 1) {
+        p2pOwned[pk.destPeer][pk.chunk] = 1;
+        p2pPackets.splice(i, 1);
+        continue;
+      }
+      const u = pk.t;
+      const e = u < 0.5 ? 2*u*u : 1 - Math.pow(-2*u + 2, 2)/2;
+      const x = pk.sx + (pk.ex - pk.sx) * e;
+      const y = pk.sy + (pk.ey - pk.sy) * e + Math.sin(Math.PI * e) * pk.arch;
+      rr(ctx, x - 16, y - 13, 32, 26, 6);
+      ctx.fillStyle = CHUNK_COL[pk.chunk]; ctx.fill();
+      ctx.strokeStyle = "#FFF"; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.fillStyle = "#FFF"; ctx.font = "800 11px Consolas, monospace";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(CHUNK_LBL[pk.chunk], x, y + 0.5);
+    }
+  }
+
+  // =========================================================================
+  // SCENE 3: INTERACTIVE MATHEMATICAL SCALING
+  // =========================================================================
+  const cvMath = document.getElementById("cv-math");
+  const mN = document.getElementById("m-n");
+  const mUs = document.getElementById("m-us");
+  const mUi = document.getElementById("m-ui");
+
+  function krBounds(F_mb, N, us, ui, dmin = 20) {
+    const F_bits = F_mb * 1024 * 1024 * 8;
+    const d_cs = Math.max((N * F_bits) / (us * 1e6), F_bits / (dmin * 1e6));
+    const d_p2p = Math.max(F_bits / (us * 1e6), F_bits / (dmin * 1e6), (N * F_bits) / ((us + N * ui) * 1e6));
+    return { d_cs, d_p2p, asymp: Math.max(F_bits / (us * 1e6), F_bits / (dmin * 1e6), F_bits / (ui * 1e6)) };
+  }
+
+  function drawMath() {
+    const N = +mN.value, us = +mUs.value, ui = +mUi.value;
+    document.getElementById("m-n-val").textContent = N;
+    document.getElementById("m-us-val").textContent = `${us} Mbps`;
+    document.getElementById("m-ui-val").textContent = `${ui} Mbps`;
+    document.querySelectorAll("[data-mn]").forEach(b => b.classList.toggle("active-red", +b.dataset.mn === N));
+
+    const cur = krBounds(10, N, us, ui);
+    document.getElementById("kpi-cs").textContent = `${cur.d_cs.toFixed(2)}s`;
+    document.getElementById("kpi-p2p").textContent = `${cur.d_p2p.toFixed(2)}s`;
+    document.getElementById("kpi-sp").textContent = `${(cur.d_cs / cur.d_p2p).toFixed(2)}×`;
+
+    const { ctx, w, h } = fitCanvas(cvMath);
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 62, padR = 28, padT = 30, padB = 46;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const maxN = 15;
+    const maxY = Math.max(40, Math.ceil(krBounds(10, maxN, us, ui).d_cs / 20) * 20);
+    const sx = n => padL + ((n - 1) / (maxN - 1)) * pw;
+    const sy = v => padT + ph - (v / maxY) * ph;
+
+    // Grid
+    ctx.strokeStyle = "#E2E8F0"; ctx.lineWidth = 1;
+    for (let y = 0; y <= maxY; y += maxY / 5) {
+      ctx.beginPath(); ctx.moveTo(padL, sy(y)); ctx.lineTo(w - padR, sy(y)); ctx.stroke();
+      ctx.fillStyle = C.muted; ctx.font = "600 11px Consolas, monospace";
+      ctx.textAlign = "right"; ctx.textBaseline = "middle";
+      ctx.fillText(`${Math.round(y)}s`, padL - 8, sy(y));
+    }
+    for (let n = 1; n <= maxN; n++) {
+      if (n === 1 || n % 2 === 0 || n === maxN) {
+        ctx.fillStyle = n === N ? C.ink : C.muted;
+        ctx.font = n === N ? "800 12px Consolas, monospace" : "600 11px Consolas, monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.fillText(n, sx(n), padT + ph + 8);
+      }
+    }
+
+    // Axes
+    ctx.strokeStyle = "#64748B"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(padL, padT + ph); ctx.lineTo(w - padR, padT + ph); ctx.stroke();
+    ctx.fillStyle = C.ink; ctx.font = "700 12px Calibri, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Number of Peers (N)", padL + pw / 2, h - 14);
+
+    // Asymptote line
+    ctx.beginPath(); ctx.moveTo(padL, sy(cur.asymp)); ctx.lineTo(w - padR, sy(cur.asymp));
+    ctx.strokeStyle = C.green; ctx.lineWidth = 2; ctx.setLineDash([7, 6]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = C.green; ctx.font = "700 11px Consolas, monospace"; ctx.textAlign = "right";
+    ctx.fillText(`Limit = ${cur.asymp.toFixed(1)}s`, w - padR - 4, sy(cur.asymp) - 10);
+
+    // CS Curve
+    ctx.beginPath();
+    for (let n = 1; n <= maxN; n++) {
+      const y = krBounds(10, n, us, ui).d_cs;
+      if (n === 1) ctx.moveTo(sx(n), sy(y)); else ctx.lineTo(sx(n), sy(y));
+    }
+    ctx.strokeStyle = C.red; ctx.lineWidth = 3; ctx.stroke();
+
+    // P2P Curve
+    ctx.beginPath();
+    for (let n = 1; n <= maxN; n++) {
+      const y = krBounds(10, n, us, ui).d_p2p;
+      if (n === 1) ctx.moveTo(sx(n), sy(y)); else ctx.lineTo(sx(n), sy(y));
+    }
+    ctx.strokeStyle = C.blue; ctx.lineWidth = 3; ctx.stroke();
+
+    // Selected N vertical spotlight + speedup gap
+    const xN = sx(N), yCS = sy(cur.d_cs), yP2P = sy(cur.d_p2p);
+    ctx.beginPath(); ctx.moveTo(xN, padT); ctx.lineTo(xN, padT + ph);
+    ctx.strokeStyle = "rgba(15,23,42,0.16)"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(xN, yCS); ctx.lineTo(xN, yP2P);
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 2; ctx.stroke();
+
+    // Dots
+    ctx.beginPath(); ctx.arc(xN, yCS, 7, 0, Math.PI * 2); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.red; ctx.stroke();
+    ctx.beginPath(); ctx.arc(xN, yP2P, 7, 0, Math.PI * 2); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.blue; ctx.stroke();
+
+    // Speedup tag
+    const midY = (yCS + yP2P) / 2;
+    const tagX = N > 12 ? xN - 86 : xN + 12;
+    if (cur.d_cs - cur.d_p2p > maxY * 0.06) {
+      rr(ctx, tagX, midY - 13, 74, 26, 8);
+      ctx.fillStyle = C.redSoft; ctx.fill(); ctx.strokeStyle = C.red; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = C.red; ctx.font = "800 12px Consolas, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(`${(cur.d_cs / cur.d_p2p).toFixed(2)}×`, tagX + 37, midY + 0.5);
+    }
+
+    // Legend
+    ctx.textAlign = "left"; ctx.font = "700 12px Calibri, sans-serif";
+    ctx.fillStyle = C.red; ctx.fillText("● Client-Server  D_CS(N)", padL + 14, padT + 14);
+    ctx.fillStyle = C.blue; ctx.fillText("■ P2P Swarm  D_P2P(N)", padL + 184, padT + 14);
+  }
+  [mN, mUs, mUi].forEach(el => el.addEventListener("input", drawMath));
+  document.querySelectorAll("[data-mn]").forEach(b => b.addEventListener("click", () => { mN.value = b.dataset.mn; drawMath(); }));
+
+  // =========================================================================
+  // SCENE 4: BITTORRENT BASICS + SHA-1 SHIELD
+  // =========================================================================
+  const cvBT = document.getElementById("cv-bt");
+  let btStep = 1, btTimer = 0, btPackets = [], btSparks = [], btYou = [0,0,0,0], btShieldFlash = 0;
+
+  function applyBTStep(s) {
+    btStep = s; sceneStep[3] = s; btTimer = 0; btPackets = []; btSparks = [];
+    document.querySelectorAll("[data-bt-s]").forEach(b => b.classList.toggle("active-blue", +b.dataset.btS === s));
+    if (s <= 2) btYou = [0,0,0,0];
+    if (s === 3) btYou = [0,0,0,0];
+    if (s === 4) btYou = [1,1,1,0];
+    updateChrome();
+  }
+  document.querySelectorAll("[data-bt-s]").forEach(b => b.addEventListener("click", () => applyBTStep(+b.dataset.btS)));
+  document.getElementById("bt-corrupt-btn").addEventListener("click", () => {
+    applyBTStep(4);
+    btPackets.push({ kind: "corrupt", chunk: 3, t: 0, dur: 1.15 });
+  });
+
+  function updateBT(dt) {
+    const { ctx, w, h } = fitCanvas(cvBT);
+    ctx.clearRect(0, 0, w, h);
+    btTimer += dt;
+    btShieldFlash = Math.max(0, btShieldFlash - dt * 2.5);
+
+    const tr = { x: w * 0.5 - 115, y: h * 0.06, w: 230, h: 72 };
+    const peers = [
+      { x: w * 0.14 - 80, y: h * 0.36, w: 160, h: 92, name: "Seeder", bf: [1,1,1,1], col: C.red },
+      { x: w * 0.14 - 80, y: h * 0.68, w: 160, h: 92, name: "Peer 1", bf: [1,1,0,0], col: C.blue },
+      { x: w * 0.86 - 80, y: h * 0.36, w: 160, h: 92, name: "Peer 2", bf: [0,0,1,0], col: C.green },
+    ];
+    const you = { x: w * 0.5 - 98, y: h * 0.61, w: 196, h: 112 };
+
+    // Control plane tracker lines (step 1)
+    if (btStep >= 1) {
+      ctx.save();
+      ctx.strokeStyle = btStep === 1 ? C.red : "rgba(192,0,0,0.18)";
+      ctx.lineWidth = btStep === 1 ? 2.4 : 1.5;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(you.x + you.w / 2, you.y);
+      ctx.lineTo(tr.x + tr.w / 2, tr.y + tr.h);
+      ctx.stroke();
+      peers.forEach(p => {
+        ctx.beginPath();
+        ctx.moveTo(p.x + p.w / 2, p.y);
+        ctx.lineTo(tr.x + tr.w / 2, tr.y + tr.h);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    // Data plane mesh lines (step >= 2)
+    if (btStep >= 2) {
+      peers.forEach(p => {
+        ctx.beginPath();
+        ctx.moveTo(p.x + p.w / 2, p.y + p.h / 2);
+        ctx.lineTo(you.x + you.w / 2, you.y + you.h / 2);
+        ctx.strokeStyle = btStep >= 3 ? "rgba(47,85,151,0.45)" : "rgba(47,85,151,0.22)";
+        ctx.lineWidth = 2.6; ctx.stroke();
+      });
+    }
+
+    // Step 1 pulse: You <-> Tracker announce
+    if (btStep === 1 && btTimer > 0.35) {
+      btTimer = 0;
+      btPackets.push({ kind: "announce", t: 0, dur: 1.0 });
+    }
+    // Step 3: parallel pulls C1 from Seeder, C2 from Peer 1, C3 from Peer 2
+    if (btStep === 3 && btPackets.length === 0 && btYou.slice(0,3).some(v => !v)) {
+      [0, 1, 2].forEach((src, i) => {
+        btPackets.push({ kind: "pull", src, chunk: src, t: -i * 0.14, dur: 1.05 });
+      });
+    }
+    // Step 4: auto trigger corrupt chunk demo once
+    if (btStep === 4 && btPackets.length === 0 && btYou[3] === 0 && btTimer > 0.45) {
+      btPackets.push({ kind: "corrupt", chunk: 3, t: 0, dur: 1.15 });
+    }
+
+    // Draw Tracker (dims after step 1)
+    ctx.globalAlpha = btStep === 1 ? 1 : 0.45;
+    drawNode(ctx, tr.x, tr.y, tr.w, tr.h, "Tracker  (:6881)", "0 chunk bytes", C.red, C.redSoft, btStep === 1);
+    ctx.globalAlpha = 1;
+
+    // Draw Peers + Bitfield strips
+    peers.forEach(p => {
+      drawNode(ctx, p.x, p.y, p.w, p.h, p.name, btStep >= 2 ? "BITFIELD" : "10.0.0.x", p.col, "#FFFFFF", false);
+      if (btStep >= 2) {
+        drawTray(ctx, p.x + 14, p.y + p.h - 32, (p.w - 40) / 4, 22, p.bf, CHUNK_COL, ["1","2","3","4"], 4);
+      }
+    });
+
+    // Draw "You" node
+    const allGot = btYou.every(Boolean);
+    drawNode(ctx, you.x, you.y, you.w, you.h, "You (Leecher)", allGot ? "✓ Complete + HAVE" : (btStep === 1 ? "POST /announce" : "Parallel TCP"), allGot ? C.green : C.blue, allGot ? C.greenSoft : C.blueSoft, allGot);
+    drawTray(ctx, you.x + 16, you.y + you.h - 34, (you.w - 44) / 4, 24, btYou, CHUNK_COL, CHUNK_LBL, 4);
+
+    // Draw SHA-1 Shield arc above You on Step 4
+    if (btStep === 4) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(you.x + you.w / 2, you.y + 4, 58, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.strokeStyle = btShieldFlash > 0 ? C.red : C.blue;
+      ctx.lineWidth = btShieldFlash > 0 ? 8 : 5;
+      ctx.shadowColor = btShieldFlash > 0 ? C.red : C.blue;
+      ctx.shadowBlur = 14;
+      ctx.stroke();
+      ctx.fillStyle = btShieldFlash > 0 ? C.red : C.blue;
+      ctx.font = "800 12px Calibri, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(btShieldFlash > 0 ? "✗ HASH MISMATCH — REJECTED!" : "🛡 SHA-1 VERIFY SHIELD", you.x + you.w / 2, you.y - 62);
+      ctx.restore();
+    }
+
+    // Animate packets
+    for (let i = btPackets.length - 1; i >= 0; i--) {
+      const pk = btPackets[i];
+      pk.t += dt / pk.dur;
+      if (pk.t < 0) continue;
+
+      if (pk.kind === "announce") {
+        if (pk.t >= 1) { btPackets.splice(i, 1); continue; }
+        const y = you.y + (tr.y + tr.h - you.y) * pk.t;
+        rr(ctx, w / 2 - 42, y - 11, 84, 22, 99);
+        ctx.fillStyle = C.red; ctx.fill();
+        ctx.fillStyle = "#FFF"; ctx.font = "700 9.5px Consolas, monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("peer list", w / 2, y + 0.5);
+      } else if (pk.kind === "pull") {
+        if (pk.t >= 1) { btYou[pk.chunk] = 1; btPackets.splice(i, 1); continue; }
+        const p = peers[pk.src];
+        const x = (p.x + p.w / 2) + (you.x + you.w / 2 - (p.x + p.w / 2)) * pk.t;
+        const y = (p.y + p.h / 2) + (you.y + 30 - (p.y + p.h / 2)) * pk.t;
+        rr(ctx, x - 16, y - 13, 32, 26, 6);
+        ctx.fillStyle = CHUNK_COL[pk.chunk]; ctx.fill();
+        ctx.strokeStyle = "#FFF"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = "#FFF"; ctx.font = "800 11px Consolas, monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(CHUNK_LBL[pk.chunk], x, y + 0.5);
+      } else if (pk.kind === "corrupt") {
+        const sx = peers[0].x + peers[0].w, sy = peers[0].y + 40;
+        const ex = you.x + you.w / 2 - 20, ey = you.y - 36;
+        if (pk.t >= 1) {
+          btShieldFlash = 1.0;
+          for (let k = 0; k < 16; k++) {
+            const ang = (k / 16) * Math.PI * 2;
+            btSparks.push({ x: ex, y: ey, vx: Math.cos(ang) * (80 + Math.random()*70), vy: Math.sin(ang) * (80 + Math.random()*70), life: 0.7 });
+          }
+          btPackets.splice(i, 1);
+          // Immediately schedule clean retry!
+          btPackets.push({ kind: "retry_ok", chunk: 3, t: -0.45, dur: 0.9 });
+          continue;
+        }
+        const x = sx + (ex - sx) * pk.t, y = sy + (ey - sy) * pk.t;
+        rr(ctx, x - 20, y - 14, 40, 28, 6);
+        ctx.fillStyle = C.red; ctx.fill();
+        ctx.strokeStyle = "#FEF08A"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = "#FFF"; ctx.font = "800 11px Consolas, monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("C4*", x, y + 0.5);
+      } else if (pk.kind === "retry_ok") {
+        if (pk.t >= 1) { btYou[3] = 1; btPackets.splice(i, 1); continue; }
+        const sx = peers[0].x + peers[0].w, sy = peers[0].y + 52;
+        const ex = you.x + you.w / 2, ey = you.y + 30;
+        const x = sx + (ex - sx) * pk.t, y = sy + (ey - sy) * pk.t;
+        rr(ctx, x - 18, y - 14, 36, 28, 6);
+        ctx.fillStyle = C.green; ctx.fill();
+        ctx.strokeStyle = "#FFF"; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = "#FFF"; ctx.font = "800 11px Consolas, monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("C4✓", x, y + 0.5);
+      }
+    }
+
+    // Sparks
+    for (let i = btSparks.length - 1; i >= 0; i--) {
+      const sp = btSparks[i];
+      sp.x += sp.vx * dt; sp.y += sp.vy * dt; sp.life -= dt * 1.4;
+      if (sp.life <= 0) { btSparks.splice(i, 1); continue; }
+      ctx.globalAlpha = sp.life;
+      ctx.fillStyle = C.red;
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // =========================================================================
+  // SCENE 5: RAREST-FIRST & TIT-FOR-TAT SIMULATOR
+  // =========================================================================
+  const cvHeur = document.getElementById("cv-heur");
+  let rfMatrix, rfMine, rfPickedFlash, rfFly, tftOptIdx, tftPackets, tftAcc;
+
+  function resetHeuristics() {
+    rfMatrix = [
+      [1, 1, 1, 1], // Seeder
+      [1, 1, 0, 1], // Peer A
+      [1, 0, 0, 1], // Peer B
+      [0, 0, 0, 0], // Peer C
+    ];
+    rfMine = [0, 0, 0, 0];
+    rfPickedFlash = -1;
+    rfFly = null;
+    tftOptIdx = 4; // starts on Peer E (newcomer)
+    tftPackets = [];
+    tftAcc = 0;
+    document.getElementById("tft-status").textContent = "Optimistic slot → Peer E";
+  }
+  resetHeuristics();
+
+  function triggerPickRarest() {
+    const missing = [0,1,2,3].filter(c => !rfMine[c]);
+    if (!missing.length) { resetHeuristics(); return; }
+    let bestC = missing[0], bestCnt = 99;
+    missing.forEach(c => {
+      const cnt = rfMatrix.reduce((acc, row) => acc + row[c], 0);
+      if (cnt < bestCnt) { bestCnt = cnt; bestC = c; }
+    });
+    rfPickedFlash = bestC;
+    rfFly = { chunk: bestC, t: 0 };
+  }
+  document.getElementById("rf-pick-btn").addEventListener("click", triggerPickRarest);
+  document.getElementById("rf-reset-btn").addEventListener("click", resetHeuristics);
+  document.getElementById("tft-opt-btn").addEventListener("click", () => {
+    tftOptIdx = tftOptIdx === 4 ? 3 : 4;
+    const nm = tftOptIdx === 4 ? "Peer E (Newcomer)" : "Peer D (Probe)";
+    document.getElementById("tft-status").textContent = `Optimistic slot → ${nm}`;
+    document.getElementById("tft-status").className = "stat-pill amber";
+  });
+
+  function updateHeuristics(dt) {
+    const { ctx, w, h } = fitCanvas(cvHeur);
+    ctx.clearRect(0, 0, w, h);
+
+    const mid = w * 0.49;
+    // Vertical divider
+    ctx.strokeStyle = C.line; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(mid, 18); ctx.lineTo(mid, h - 18); ctx.stroke();
+
+    // --- LEFT: RAREST-FIRST MATRIX ---
+    ctx.fillStyle = C.blue; ctx.font = "800 16px Calibri, sans-serif";
+    ctx.textAlign = "left"; ctx.fillText("RAREST-FIRST  (Piece Selection)", 22, 32);
+
+    const names = ["Seeder", "Peer A", "Peer B", "Peer C"];
+    const gx = 104, gy = 64, cw = Math.min(82, (mid - 140) / 4), ch = 46, gap = 8;
+
+    // Column headers
+    for (let c = 0; c < 4; c++) {
+      const x = gx + c * (cw + gap);
+      const isPick = rfPickedFlash === c;
+      rr(ctx, x, gy, cw, 30, 6);
+      ctx.fillStyle = isPick ? C.green : C.blue; ctx.fill();
+      ctx.fillStyle = "#FFF"; ctx.font = "800 12px Consolas, monospace";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(`C${c}`, x + cw / 2, gy + 15);
+    }
+
+    // Matrix rows
+    for (let r = 0; r < 4; r++) {
+      const y = gy + 38 + r * (ch + 6);
+      ctx.fillStyle = C.ink; ctx.font = "700 12.5px Calibri, sans-serif";
+      ctx.textAlign = "right"; ctx.textBaseline = "middle";
+      ctx.fillText(names[r], gx - 12, y + ch / 2);
+      for (let c = 0; c < 4; c++) {
+        const x = gx + c * (cw + gap);
+        const has = rfMatrix[r][c];
+        const isPick = rfPickedFlash === c && has;
+        rr(ctx, x, y, cw, ch, 8);
+        ctx.fillStyle = isPick ? C.greenSoft : (has ? C.blueSoft : "#F8FAFC"); ctx.fill();
+        ctx.strokeStyle = isPick ? C.green : (has ? C.blue : C.line);
+        ctx.lineWidth = isPick ? 2.4 : 1.1; ctx.stroke();
+        ctx.fillStyle = isPick ? C.green : (has ? C.blue : "#CBD5E1");
+        ctx.font = "800 16px Calibri, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(has ? "✓" : "—", x + cw / 2, y + ch / 2 + 1);
+      }
+    }
+
+    // Rarity Count row
+    const cy = gy + 38 + 4 * (ch + 6) + 4;
+    ctx.fillStyle = C.muted; ctx.font = "800 11px Calibri, sans-serif";
+    ctx.textAlign = "right"; ctx.fillText("Rarity", gx - 12, cy + 16);
+    const counts = [0,1,2,3].map(c => rfMatrix.reduce((a, row) => a + row[c], 0));
+    const minMissing = Math.min(...[0,1,2,3].filter(c => !rfMine[c]).map(c => counts[c]));
+    for (let c = 0; c < 4; c++) {
+      const x = gx + c * (cw + gap);
+      const isRarest = !rfMine[c] && counts[c] === minMissing;
+      rr(ctx, x, cy, cw, 32, 8);
+      ctx.fillStyle = rfMine[c] ? "#F1F5F9" : (isRarest ? C.green : C.gray); ctx.fill();
+      ctx.fillStyle = rfMine[c] ? "#94A3B8" : (isRarest ? "#FFF" : C.ink);
+      ctx.font = "800 13px Consolas, monospace"; ctx.textAlign = "center";
+      ctx.fillText(rfMine[c] ? "GOT" : (isRarest ? `${counts[c]} ★` : `${counts[c]}`), x + cw / 2, cy + 16);
+    }
+
+    // My Peer tray at bottom left
+    const myY = h - 78;
+    ctx.fillStyle = C.ink; ctx.font = "800 12.5px Calibri, sans-serif";
+    ctx.textAlign = "right"; ctx.fillText("My Peer", gx - 12, myY + 20);
+    drawTray(ctx, gx, myY, cw, 40, rfMine, CHUNK_COL, ["C0","C1","C2","C3"], gap);
+
+    // Flying chunk into My Peer
+    if (rfFly) {
+      rfFly.t += dt * 1.9;
+      const x = gx + rfFly.chunk * (cw + gap) + cw / 2;
+      const sy = gy + 38 + ch / 2, ey = myY + 20;
+      const y = sy + (ey - sy) * Math.min(1, rfFly.t);
+      rr(ctx, x - 20, y - 16, 40, 32, 8);
+      ctx.fillStyle = C.green; ctx.fill();
+      ctx.fillStyle = "#FFF"; ctx.font = "800 12px Consolas, monospace";
+      ctx.textAlign = "center"; ctx.fillText(`C${rfFly.chunk}`, x, y + 1);
+      if (rfFly.t >= 1) {
+        rfMine[rfFly.chunk] = 1;
+        rfFly = null;
+      }
+    }
+
+    // --- RIGHT: TIT-FOR-TAT RADIAL VISUAL ---
+    const rx = mid + 24;
+    ctx.fillStyle = C.red; ctx.font = "800 16px Calibri, sans-serif";
+    ctx.textAlign = "left"; ctx.fillText("TIT-FOR-TAT  (3 Regular + 1 Optimistic)", rx, 32);
+
+    const peers = [
+      { id: "Peer A", rate: "480 KB/s", st: "UNCHOKE", col: C.green, y: 0.23 },
+      { id: "Peer B", rate: "410 KB/s", st: "UNCHOKE", col: C.green, y: 0.39 },
+      { id: "Peer C", rate: "320 KB/s", st: "UNCHOKE", col: C.green, y: 0.55 },
+      { id: "Peer D", rate: "0 KB/s",   st: tftOptIdx === 3 ? "OPTIMISTIC" : "CHOKED", col: tftOptIdx === 3 ? C.amber : C.red, y: 0.71 },
+      { id: "Peer E", rate: "0 KB/s",   st: tftOptIdx === 4 ? "OPTIMISTIC" : "CHOKED", col: tftOptIdx === 4 ? C.amber : C.red, y: 0.87 },
+    ];
+
+    const hubX = mid + (w - mid) * 0.24, hubY = h * 0.55;
+    drawNode(ctx, hubX - 58, hubY - 46, 116, 92, "My Peer", "K = 3 + 1", C.blue, C.blueSoft, false);
+
+    const px = w - 196;
+    tftAcc += dt;
+    if (tftAcc > 0.45) {
+      tftAcc = 0;
+      peers.forEach((p, idx) => {
+        if (p.st === "UNCHOKE" || p.st === "OPTIMISTIC") {
+          tftPackets.push({ idx, t: 0, col: p.col, out: true });
+          if (idx < 3) tftPackets.push({ idx, t: 0.25, col: C.blue, out: false });
+        }
+      });
+    }
+
+    peers.forEach((p, idx) => {
+      const py = h * p.y;
+      ctx.beginPath(); ctx.moveTo(hubX + 58, hubY); ctx.lineTo(px, py);
+      ctx.strokeStyle = p.st === "CHOKED" ? "rgba(192,0,0,0.22)" : (p.st === "OPTIMISTIC" ? "rgba(217,119,6,0.45)" : "rgba(33,115,70,0.45)");
+      ctx.lineWidth = p.st === "CHOKED" ? 2 : 3.2;
+      if (p.st === "CHOKED") ctx.setLineDash([5, 6]);
+      ctx.stroke(); ctx.setLineDash([]);
+
+      if (p.st === "CHOKED") {
+        // Red X barrier mid-wire
+        const bx = (hubX + 58 + px) / 2, by = (hubY + py) / 2;
+        ctx.beginPath(); ctx.arc(bx, by, 11, 0, Math.PI * 2);
+        ctx.fillStyle = C.redSoft; ctx.fill(); ctx.strokeStyle = C.red; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = C.red; ctx.font = "900 12px Calibri, sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("✕", bx, by + 0.5);
+      }
+
+      const bg = p.st === "UNCHOKE" ? C.greenSoft : (p.st === "OPTIMISTIC" ? C.amberSoft : C.redSoft);
+      drawNode(ctx, px, py - 24, 170, 48, `${p.id}  ·  ${p.rate}`, p.st, p.col, bg, p.st === "OPTIMISTIC");
+    });
+
+    for (let i = tftPackets.length - 1; i >= 0; i--) {
+      const pk = tftPackets[i];
+      pk.t += dt * 1.15;
+      if (pk.t >= 1) { tftPackets.splice(i, 1); continue; }
+      const p = peers[pk.idx];
+      const u = pk.out ? pk.t : (1 - pk.t);
+      const x = (hubX + 58) + (px - (hubX + 58)) * u;
+      const y = hubY + (h * p.y - hubY) * u;
+      ctx.beginPath(); ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = pk.col; ctx.fill();
+    }
+  }
+
+  // Main 60 FPS animation loop
+  function tick(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+    lastT = now;
+    if (activeScene === 0) updateCS(dt);
+    else if (activeScene === 1) updateP2P(dt);
+    else if (activeScene === 3) updateBT(dt);
+    else if (activeScene === 4) updateHeuristics(dt);
+    requestAnimationFrame(tick);
+  }
+
+  // Canvas click ergonomics (convenient inside PowerPoint Web Viewer)
+  cvCS.addEventListener("click", () => {
+    const nextN = csN === 1 ? 3 : (csN === 3 ? 6 : 1);
+    setCSN(nextN);
+  });
+  cvP2P.addEventListener("click", () => {
+    const nextS = p2pStep < 3 ? p2pStep + 1 : 1;
+    applyP2PStep(nextS);
+  });
+  cvBT.addEventListener("click", () => {
+    const nextS = btStep < 4 ? btStep + 1 : 1;
+    applyBTStep(nextS);
+  });
+
+  // URL parameter support for PowerPoint Web Viewer (?embed=1 or ?embed=slide&scene=1..5)
+  const params = new URLSearchParams(window.location.search);
+  const embedParam = (params.get("embed") || "").toLowerCase();
+  if (embedParam === "1" || embedParam === "full") {
+    document.body.classList.add("embed-full");
+  } else if (embedParam === "slide") {
+    document.body.classList.add("embed-full", "embed-slide");
+  }
+  const sceneParam = params.get("scene") || params.get("s");
+  let initialScene = 0;
+  if (sceneParam !== null) {
+    const parsed = parseInt(sceneParam, 10);
+    if (!Number.isNaN(parsed)) {
+      initialScene = Math.max(0, Math.min(SCENES.length - 1, parsed - 1));
+    }
+  }
+
+  window.addEventListener("resize", () => { if (activeScene === 2) drawMath(); });
+  goScene(initialScene);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
